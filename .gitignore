@@ -1,0 +1,8 @@
+node_modules/
+output/
+.env
+.env.local
+__pycache__/
+*.pyc
+.DS_Store
+*.log

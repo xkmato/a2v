@@ -1,0 +1,25 @@
+{
+  "name": "article-to-video",
+  "version": "1.0.0",
+  "description": "Open-source Article-to-Video Studio — turn any article URL, Markdown file, or plain text into a 9:16 or 16:9 narrated talking-head video with 100% offline local GPU support and a live browser pipeline visualizer.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "article-to-video": "./src/pipeline.mjs"
+  },
+  "scripts": {
+    "ui": "node src/server.mjs",
+    "cli": "node src/pipeline.mjs",
+    "start": "node src/server.mjs"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@ffprobe-installer/ffprobe": "^2.1.2",
+    "@google/genai": "^3.6.1",
+    "dotenv": "^17.4.2",
+    "sharp": "^0.33.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

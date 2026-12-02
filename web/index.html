@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Article-to-Video Studio — Offline Local GPU Pipeline</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>Article-to-Video Studio</h1>
+        <p class="subtitle">Offline Local GPU Pipeline &amp; Live Visualizer</p>
+      </div>
+    </div>
+    <div class="gpu-bar" id="gpuBar">
+      <div class="gpu-pill"><span class="label">GPU</span><strong id="gpuName">Detecting…</strong></div>
+      <div class="gpu-pill"><span class="label">Power</span><strong id="gpuPower">— W</strong></div>
+      <div class="gpu-pill"><span class="label">Temp</span><strong id="gpuTemp">— °C</strong></div>
+      <div class="gpu-pill"><span class="label">VRAM</span><strong id="gpuVram">—</strong></div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Column: Create Project & Project List -->
+    <aside class="sidebar">
+      <section class="card">
+        <h2>New Video Project</h2>
+        <div class="tabs" id="sourceTabs" role="tablist">
+          <button type="button" class="tab active" data-mode="url">Article URL</button>
+          <button type="button" class="tab" data-mode="markdown">Markdown (.md)</button>
+          <button type="button" class="tab" data-mode="text">Plain Text</button>
+        </div>
+
+        <form id="createForm" class="form">
+          <div id="urlGroup" class="field">
+            <label for="articleUrl">Article Link (HTTP/HTTPS)</label>
+            <input id="articleUrl" type="url" placeholder="https://example.com/essay" />
+          </div>
+
+          <div id="mdGroup" class="field hidden">
+            <label for="mdFile">Upload Markdown File (.md)</label>
+            <input id="mdFile" type="file" accept=".md,.markdown,.txt" />
+          </div>
+
+          <div id="textGroup" class="field hidden">
+            <label for="articleTitle">Title (Optional)</label>
+            <input id="articleTitle" type="text" placeholder="Auto-detected if left blank" />
+            <label for="articleText">Article Content</label>
+            <textarea id="articleText" rows="6" placeholder="Paste your article or Markdown here..."></textarea>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="aspectRatio">Aspect Ratio</label>
+              <select id="aspectRatio">
+                <option value="9:16" selected>9:16 Vertical (Reels/Shorts)</option>
+                <option value="16:9">16:9 Widescreen (YouTube)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="maxBeats">Target Beats</label>
+              <input id="maxBeats" type="number" min="3" max="18" value="10" />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="talkingHeadEngine">Talking Head</label>
+              <select id="talkingHeadEngine">
+                <option value="flashhead" selected>SoulX-FlashHead Lite (GPU PWM)</option>
+                <option value="ditto">Ditto-TalkingHead (Light)</option>
+                <option value="none">None (Slides + Video Only)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="blockSleepMs">GPU PWM Sleep (ms)</label>
+              <input id="blockSleepMs" type="number" min="0" max="80" value="25" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="audioFile">Optional Pre-Recorded Narration (.wav/.mp3)</label>
+            <input id="audioFile" type="file" accept=".wav,.mp3,.m4a,.ogg" />
+            <small class="hint">Skips TTS &amp; aligns beats on CPU (0W GPU).</small>
+          </div>
+
+          <div class="field">
+            <label for="portraitFile">Optional Host Portrait (.png/.jpg)</label>
+            <input id="portraitFile" type="file" accept=".png,.jpg,.jpeg,.webp" />
+          </div>
+
+          <div id="formNotice" class="notice hidden"></div>
+          <button type="submit" class="btn primary" id="createBtn">Create Storyboard</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Local Engines</h2>
+          <span class="badge">100% Offline</span>
+        </div>
+        <ul id="enginesList" class="engine-list"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Projects</h2>
+        <div id="projectsList" class="project-list"></div>
+      </section>
+    </aside>
+
+    <!-- Main Workspace: Pipeline Visualizer, Beats, Logs, Final Player -->
+    <section class="workspace">
+      <div id="emptyState" class="card empty-state">
+        <h2>Select or Create a Video Project</h2>
+        <p>Paste an article URL, drop a Markdown file, or enter plain text on the left to build a storyboard and visualize every offline GPU stage in real time.</p>
+      </div>
+
+      <div id="projectView" class="hidden">
+        <section class="card project-header">
+          <div>
+            <span class="kicker" id="projAspect">9:16 VERTICAL</span>
+            <h2 id="projTitle">Project Title</h2>
+            <p class="subtitle" id="projSubtitle"></p>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn primary" id="runAllBtn">Run Full Pipeline</button>
+            <button type="button" class="btn danger hidden" id="stopBtn">Stop Job</button>
+          </div>
+        </section>
+
+        <!-- Interactive 7-Stage Pipeline DAG -->
+        <section class="card">
+          <div class="card-head">
+            <h2>Live Pipeline Visualizer</h2>
+            <span class="hint">Click any stage to run it individually</span>
+          </div>
+          <div id="pipelineDag" class="pipeline-dag"></div>
+        </section>
+
+        <!-- Final Rendered Video Player -->
+        <section id="finalVideoCard" class="card hidden">
+          <div class="card-head">
+            <h2>Final Mastered Video</h2>
+            <a id="downloadFinalLink" class="btn secondary" href="#">Download MP4</a>
+          </div>
+          <div class="video-wrap">
+            <video id="finalVideoPlayer" controls playsinline></video>
+          </div>
+        </section>
+
+        <!-- Beat-by-Beat Visual Storyboard & Live Asset Previews -->
+        <section class="card">
+          <div class="card-head">
+            <h2>Storyboard Beats &amp; Generated Assets</h2>
+            <span id="beatSummary" class="badge">0 beats</span>
+          </div>
+          <div id="beatsGrid" class="beats-grid"></div>
+        </section>
+
+        <!-- Live Execution Logs -->
+        <section class="card">
+          <div class="card-head">
+            <h2>Live Pipeline Console</h2>
+            <span id="streamStatus" class="badge">Idle</span>
+          </div>
+          <pre id="consoleLog" class="console"></pre>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
