@@ -70,15 +70,30 @@
             <div class="field">
               <label for="talkingHeadEngine">Talking Head</label>
               <select id="talkingHeadEngine">
-                <option value="flashhead" selected>SoulX-FlashHead Lite (GPU PWM)</option>
-                <option value="ditto">Ditto-TalkingHead (Light)</option>
+                <option value="flashhead:pro" selected>SoulX-FlashHead Pro (Recommended, Local)</option>
+                <option value="flashhead:lite">SoulX-FlashHead Lite (Fast, Local)</option>
+                <option value="ditto">Ditto-TalkingHead (Light, Local)</option>
+                <option value="omni">Gemini Omni 1.2 Flash (Cloud API)</option>
                 <option value="none">None (Slides + Video Only)</option>
               </select>
             </div>
             <div class="field">
-              <label for="blockSleepMs">GPU PWM Sleep (ms)</label>
-              <input id="blockSleepMs" type="number" min="0" max="80" value="25" />
+              <label for="gpuProfile">GPU Power Profile</label>
+              <select id="gpuProfile">
+                <option value="auto" selected>Auto (Adaptive 3-Tier)</option>
+                <option value="max">Max (&le;1980 MHz)</option>
+                <option value="background">Background (&le;1680 MHz)</option>
+                <option value="quiet">Quiet (&le;1380 MHz)</option>
+              </select>
             </div>
+          </div>
+
+          <div class="field">
+            <label for="executionMode">Execution Backend</label>
+            <select id="executionMode">
+              <option value="offline" selected>Offline Local GPU (Free, Zero API Keys)</option>
+              <option value="online">Online Gemini Cloud (Requires GEMINI_API_KEY)</option>
+            </select>
           </div>
 
           <div class="field">
@@ -115,7 +130,11 @@
     <section class="workspace">
       <div id="emptyState" class="card empty-state">
         <h2>Select or Create a Video Project</h2>
-        <p>Paste an article URL, drop a Markdown file, or enter plain text on the left to build a storyboard and visualize every offline GPU stage in real time.</p>
+        <p>Paste an article URL, drop a Markdown file, or enter plain text on the left to build a storyboard and visualize every stage in real time.</p>
+        <div class="agent-callout">
+          <strong>Best Results: Run Inside an AI Coding Agent</strong>
+          <p>Opening this repository in <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>Cursor</strong>, or <strong>Codex</strong> activates the built-in <code>article-to-video</code> skill and <code>AGENTS.md</code> workflow: the agent researches cultural &amp; technical references online, designs bespoke editorial infographics, seeks your beat-by-beat approval first, inspects generated visuals for typos/caption clearance, and verifies frames from <code>final.mp4</code>.</p>
+        </div>
       </div>
 
       <div id="projectView" class="hidden">

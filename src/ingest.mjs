@@ -290,7 +290,7 @@ export function splitTextIntoBeats(cleanText, targetBeats = 10) {
 
   const totalWords = sentences.reduce((acc, s) => acc + s.split(/\s+/).length, 0);
   const clampedTarget = Math.max(2, Math.min(18, Number(targetBeats) || 10));
-  const wordsPerBeat = Math.max(22, Math.round(totalWords / clampedTarget));
+  const wordsPerBeat = Math.max(16, Math.round(totalWords / clampedTarget));
 
   const groups = [];
   let cur = [];
@@ -330,51 +330,43 @@ export function buildOfflineStoryboard(article, options = {}) {
     throw new Error('Article text is empty after cleanup.');
   }
 
-  const heroInterval = Math.max(2, Math.floor(beatTexts.length / 4));
+  const heroInterval = Math.max(3, Math.floor(beatTexts.length / 3));
   const heroHostIndices = new Set();
   if (beatTexts.length >= 5) {
-    heroHostIndices.add(Math.floor(beatTexts.length * 0.35));
-    heroHostIndices.add(Math.floor(beatTexts.length * 0.72));
+    heroHostIndices.add(Math.floor(beatTexts.length * 0.42));
+    heroHostIndices.add(Math.floor(beatTexts.length * 0.78));
   }
 
   const beats = beatTexts.map((spokenText, idx) => {
     const id = String(idx + 1).padStart(2, '0');
     const isFirst = idx === 0;
     const isLast = idx === beatTexts.length - 1;
+    const isOpeningHook = idx === 0 || idx === 1 || (beatTexts.length >= 4 && idx === 2);
     const isHeroHost = !isFirst && !isLast && heroHostIndices.has(idx);
     const layout = isFirst ? 'visual_only' : isHeroHost ? 'hero_host' : 'pip';
-    const heroVideo = !isHeroHost && (isFirst || isLast || (idx % heroInterval === 0 && idx > 0));
-
-    // Extract a crisp 3-5 word headline overlay from the beat
-    const headlineWords = spokenText
-      .replace(/[^a-zA-Z0-9\s'-]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length > 2)
-      .slice(0, 5)
-      .join(' ')
-      .toUpperCase();
+    const heroVideo = !isHeroHost && (isOpeningHook || (idx > 2 && idx % heroInterval === 0));
 
     const visualScene = isHeroHost
-      ? 'Minimalist deep charcoal and warm amber studio backdrop plate with subtle architectural bokeh light rays, clean uncluttered depth for centered host card overlay, strictly no text, no logos.'
-      : `Cinematic 35mm documentary editorial scene illustrating: ${spokenText.slice(0, 220)}. Rich natural lighting, upper-frame focal composition leaving breathing room in the lower-left for picture-in-picture host framing, Kodak Vision3 film grain, strictly no text, no letters, no logos.`;
+      ? 'Minimalist deep charcoal and warm amber studio backdrop plate with subtle architectural bokeh light rays, clean uncluttered upper-frame depth for centered host card overlay, strictly NO text, NO letters, NO logos, NO watermarks.'
+      : `Cinematic 35mm documentary editorial scene illustrating: ${spokenText.slice(0, 220)}. Rich natural lighting, primary subject framed inside the upper 14% to 68% of the frame leaving the bottom 28% dark and uncluttered for captions and lower-left PiP host framing, Kodak Vision3 film grain, strictly NO text, NO letters, NO logos, NO watermarks.`;
 
     return {
       id,
-      section: isFirst ? 'INTRODUCTION' : isLast ? 'CONCLUSION' : `PART ${id}`,
+      section: isFirst ? 'THE HOOK' : isLast ? 'CONCLUSION' : `PART ${id}`,
       layout,
       useAttachedImage: false,
       heroVideo,
       clipDurationSec: 4,
-      pauseAfterSec: isLast ? 0.55 : 0.4,
+      pauseAfterSec: isLast ? 0.5 : isFirst ? 0.15 : 0.3,
       cameraMotion: CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length],
       stampColor: STAMP_PALETTE[idx % STAMP_PALETTE.length],
-      graphicOverlay: headlineWords || `PART ${id}`,
-      ttsStyle: 'Clear, engaging documentary essayist cadence',
+      graphicOverlay: null,
+      ttsStyle: 'Clear, sharp, articulate cultural documentary essayist cadence',
       spokenText,
       referenceImages: [],
       visualPrompt: visualScene,
       motionPrompt: heroVideo
-        ? `Smooth continuous cinematic camera glide illustrating ${spokenText.slice(0, 140)}, natural ambient motion, no scene cuts, no text.`
+        ? `Smooth continuous cinematic camera glide illustrating ${spokenText.slice(0, 140)}, subtle ambient motion, single unbroken shot, no scene cuts, no text.`
         : null,
     };
   });
@@ -384,24 +376,39 @@ export function buildOfflineStoryboard(article, options = {}) {
     title: article.title || 'Untitled Video Essay',
     subtitle: article.subtitle || 'Narrated Visual Essay',
     kicker: (options.kicker || 'VIDEO ESSAY').toUpperCase(),
-    endHeadline: (options.endHeadline || 'THANKS FOR WATCHING').toUpperCase(),
+    endHeadline: (options.endHeadline || 'STAY CURIOUS.').toUpperCase(),
     endTagline: article.subtitle || article.title || 'Generated with Article-to-Video Studio',
     endMeta: (options.brandName || 'ARTICLE-TO-VIDEO STUDIO').toUpperCase(),
     brandName: options.brandName || 'ARTICLE-TO-VIDEO',
-    accentColor: options.accentColor || '#D97706',
+    accentColor: options.accentColor || '#D4A657',
     aspectRatio,
     width,
     height,
     fps: 30,
+    titleDurSec: 0,
+    endDurSec: 3.6,
+    xfadeSec: 0.25,
     offline: options.offline !== false,
     talkingHeadEngine: options.talkingHeadEngine || 'flashhead',
-    flashheadVariant: 'lite',
+    flashheadVariant: options.flashheadVariant || 'pro',
+    ttsModel: 'gemini-3.8-flash-tts',
+    voiceDesign: {
+      displayName: 'Editorial Cultural Critic',
+      gender: 'male',
+      languageCode: 'en-US',
+      prompt: 'A sharp, articulate cultural critic and documentary essayist in his early 30s with a rich grounded baritone voice, crisp diction, and tight documentary pacing.',
+    },
+    fallbackVoice: 'Charon',
+    portraitModel: 'gemini-3-pro-image',
+    imageModel: 'gemini-nano-banana-2.1',
+    videoModel: 'gemini-omni-1.2-flash',
+    musicModel: 'lyria-3.5',
     portraitPrompt:
-      'Photorealistic medium close-up studio portrait of an articulate documentary essayist in their early 30s, warm intelligent eyes looking directly into the camera lens, dark textured overshirt over matte black tee, softly blurred warm mahogany study with bookshelves, warm tungsten key light, poised neutral closed-mouth expression, 85mm cinema lens, Kodak Vision3 grain, strictly no text, no logos.',
+      'Photorealistic medium close-up studio portrait of an articulate documentary essayist in their early 30s, warm intelligent eyes looking directly into the camera lens, dark textured overshirt over matte black tee, softly blurred warm mahogany study with bookshelves, warm tungsten key light, poised neutral closed-mouth expression, generous headroom above head, 85mm cinema lens, Kodak Vision3 grain, strictly no text, no logos.',
     styleBible:
-      'Prestigious documentary cinema photography shot on 35mm Kodak Vision3 film, rich natural light, deliberate upper-frame focal composition leaving generous breathing room in the lower-left corner for a clean picture-in-picture host frame, naturalistic skin tones, tactile depth of field, strictly NO text, NO letters, NO words, NO logos, NO watermarks.',
+      'Prestige editorial documentary visual essay art direction: moody 35mm Kodak Vision3 film texture, rich natural light, deliberate upper-frame focal composition inside the upper 14% to 68% of the canvas so the bottom 28% stays dark, uncluttered, and safe for subtitles.',
     musicPrompt:
-      'Minimalist documentary film-essay instrumental score, strictly no vocals, no lyrics, 90 BPM. Warm felt piano, subtle bowed cello, muted acoustic pulse, and gentle atmospheric resolution.',
+      'Minimalist documentary film-essay instrumental score, strictly no vocals, no lyrics, 88 BPM. Warm felt piano, subtle bowed cello, muted acoustic pulse, and gentle atmospheric resolution.',
     sourceUrl: article.sourceUrl || null,
     beats,
   };

@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +43,11 @@ const PORT = Math.min(65535, Math.max(1024, Number(process.env.PORT) || 4173));
 const CSRF_SECRET = crypto.randomBytes(32).toString('hex');
 const VALID_PROJECT_ID = /^[a-z0-9][a-z0-9_-]{1,63}$/;
 const ALLOWED_ASSET_FOLDERS = new Set(['images', 'clips', 'audio', 'talking-head', 'portrait', 'music', 'render']);
-const ALLOWED_STAGES = new Set(['all', 'portrait', 'audio', 'talking-head', 'images', 'clips', 'music', 'render']);
+const ALLOWED_STAGES = new Set(['all', 'voice', 'portrait', 'audio', 'talking-head', 'images', 'clips', 'music', 'render']);
+const ALLOWED_TALKING_HEAD = new Set(['flashhead', 'ditto', 'omni', 'none']);
+const ALLOWED_VARIANTS = new Set(['pro', 'lite']);
+const ALLOWED_GPU_PROFILES = new Set(['auto', 'max', 'background', 'quiet']);
+const ALLOWED_EXEC_MODES = new Set(['offline', 'online']);
 const MAX_JSON_BYTES = 18 * 1024 * 1024; // Allows optional base64 audio/portrait up to ~12 MB
 
 // Active single-GPU job state (enforces strictly 1 GPU pipeline at a time)
@@ -156,11 +161,12 @@ function detectAudioExtByMagic(buf) {
 }
 
 function detectLocalEngines() {
-  const fhDir = process.env.FLASHHEAD_DIR || '/home/kenneth/models/SoulX-FlashHead';
-  const dittoDir = process.env.DITTO_DIR || '/home/kenneth/models/ditto-talkinghead';
-  const diffDir = process.env.LOCAL_DIFFUSION_DIR || '/home/kenneth/models/local-diffusion';
-  const ttsDir = process.env.QWEN_TTS_DIR || '/home/kenneth/models/qwen3-tts';
-  const aceDir = process.env.ACESTEP_DIR || '/home/kenneth/models/ACE-Step-1.5';
+  const modelsRoot = path.join(os.homedir(), 'models');
+  const fhDir = process.env.FLASHHEAD_DIR || path.join(modelsRoot, 'SoulX-FlashHead');
+  const dittoDir = process.env.DITTO_DIR || path.join(modelsRoot, 'ditto-talkinghead');
+  const diffDir = process.env.LOCAL_DIFFUSION_DIR || path.join(modelsRoot, 'local-diffusion');
+  const ttsDir = process.env.QWEN_TTS_DIR || path.join(modelsRoot, 'qwen3-tts');
+  const aceDir = process.env.ACESTEP_DIR || path.join(modelsRoot, 'ACE-Step-1.5');
   return {
     flashhead: fs.existsSync(path.join(fhDir, 'models', 'SoulX-FlashHead-1_3B')),
     ditto: fs.existsSync(path.join(dittoDir, 'checkpoints', 'ditto_pytorch')),
@@ -169,6 +175,7 @@ function detectLocalEngines() {
     qwenTts: fs.existsSync(path.join(ttsDir, '.venv', 'bin', 'python')),
     aceStep: fs.existsSync(path.join(aceDir, '.venv', 'bin', 'python')),
     aligner: fs.existsSync(path.join(fhDir, 'models', 'wav2vec2-base-960h')),
+    geminiApi: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
   };
 }
 
@@ -280,6 +287,9 @@ function inspectProject(projectId) {
     subtitle: storyboard.subtitle,
     aspectRatio: storyboard.aspectRatio || '9:16',
     talkingHeadEngine: storyboard.talkingHeadEngine || 'flashhead',
+    flashheadVariant: storyboard.flashheadVariant || 'pro',
+    executionMode: storyboard.offline === false ? 'online' : 'offline',
+    gpuProfile: storyboard.gpuProfile || 'auto',
     sourceUrl: storyboard.sourceUrl || null,
     hasAttachedAudio: Boolean(storyboard.attachedAudioPath),
     portraitUrl: portraitExists ? `/api/projects/${projectId}/asset/portrait/host-portrait.png` : null,
@@ -305,14 +315,34 @@ function startPipelineJob(projectId, stage, opts = {}) {
     throw new Error(`Another job (${activeJob.projectId}) is currently running on the GPU. Wait or stop it first.`);
   }
   const projectDir = resolveProjectDir(projectId);
-  if (!fs.existsSync(path.join(projectDir, 'storyboard.json'))) {
+  const sbPath = path.join(projectDir, 'storyboard.json');
+  if (!fs.existsSync(sbPath)) {
     throw new Error('Project not found.');
   }
   if (!ALLOWED_STAGES.has(stage)) {
     throw new Error('Invalid pipeline stage.');
   }
 
-  const cliArgs = [PIPELINE_SCRIPT, '--dir', projectDir, '--offline', '--stage', stage];
+  let sb = {};
+  try { sb = JSON.parse(fs.readFileSync(sbPath, 'utf8')); } catch {}
+  const execMode = ALLOWED_EXEC_MODES.has(opts.executionMode)
+    ? opts.executionMode
+    : (sb.offline === false ? 'online' : 'offline');
+  const gpuProfile = ALLOWED_GPU_PROFILES.has(opts.gpuProfile)
+    ? opts.gpuProfile
+    : (ALLOWED_GPU_PROFILES.has(sb.gpuProfile) ? sb.gpuProfile : 'auto');
+  const variant = ALLOWED_VARIANTS.has(opts.flashheadVariant)
+    ? opts.flashheadVariant
+    : (ALLOWED_VARIANTS.has(sb.flashheadVariant) ? sb.flashheadVariant : 'pro');
+
+  const cliArgs = [
+    PIPELINE_SCRIPT,
+    '--dir', projectDir,
+    execMode === 'online' ? '--online' : '--offline',
+    '--gpu-profile', gpuProfile,
+    '--flashhead-variant', variant,
+    '--stage', stage,
+  ];
   if (opts.noClips) cliArgs.push('--no-clips');
   if (opts.noMusic) cliArgs.push('--no-music');
   if (opts.noTalkingHead) cliArgs.push('--no-talking-head');
@@ -320,8 +350,8 @@ function startPipelineJob(projectId, stage, opts = {}) {
 
   const env = {
     ...process.env,
-    FLASHHEAD_BLOCK_SLEEP_MS: String(Math.min(100, Math.max(0, Number(opts.blockSleepMs ?? 25)))),
-    LTX_BLOCK_SLEEP_MS: String(Math.min(100, Math.max(0, Number(opts.ltxBlockSleepMs ?? 28)))),
+    FEED_VIDEO_GPU_PROFILE: gpuProfile,
+    FLASHHEAD_VARIANT: variant,
   };
 
   const child = spawn(process.execPath, cliArgs, { cwd: ROOT_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -521,13 +551,20 @@ const server = http.createServer(async (req, res) => {
       const projectDir = resolveProjectDir(projectId);
       fs.mkdirSync(projectDir, { recursive: true });
 
+      const executionMode = ALLOWED_EXEC_MODES.has(body.executionMode) ? body.executionMode : 'offline';
+      const talkingHeadEngine = ALLOWED_TALKING_HEAD.has(body.talkingHeadEngine) ? body.talkingHeadEngine : (executionMode === 'online' ? 'omni' : 'flashhead');
+      const flashheadVariant = ALLOWED_VARIANTS.has(body.flashheadVariant) ? body.flashheadVariant : 'pro';
+      const gpuProfile = ALLOWED_GPU_PROFILES.has(body.gpuProfile) ? body.gpuProfile : 'auto';
+
       const storyboard = buildOfflineStoryboard(article, {
         projectId,
         aspectRatio: body.aspectRatio === '16:9' ? '16:9' : '9:16',
         maxBeats: Math.min(18, Math.max(3, Number(body.maxBeats) || 10)),
-        offline: true,
-        talkingHeadEngine: ['flashhead', 'ditto', 'none'].includes(body.talkingHeadEngine) ? body.talkingHeadEngine : 'flashhead',
+        offline: executionMode !== 'online',
+        talkingHeadEngine,
+        flashheadVariant,
       });
+      storyboard.gpuProfile = gpuProfile;
 
       // Optional uploaded pre-recorded narration audio (magic-byte validated)
       if (body.audioBase64) {
@@ -578,8 +615,9 @@ const server = http.createServer(async (req, res) => {
         noMusic: Boolean(body.noMusic),
         noTalkingHead: Boolean(body.noTalkingHead),
         force: Boolean(body.force),
-        blockSleepMs: body.blockSleepMs,
-        ltxBlockSleepMs: body.ltxBlockSleepMs,
+        executionMode: body.executionMode,
+        gpuProfile: body.gpuProfile,
+        flashheadVariant: body.flashheadVariant,
       });
       sendJson(res, 200, { ok: true, project: inspectProject(runMatch[1]) });
       return;

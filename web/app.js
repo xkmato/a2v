@@ -22,6 +22,7 @@ const ENGINE_LABELS = [
   ['qwenTts', 'Qwen3-TTS 1.7B'],
   ['aceStep', 'ACE-Step 1.5'],
   ['aligner', 'Wav2Vec2 Aligner'],
+  ['geminiApi', 'Gemini Cloud API'],
 ];
 
 let csrfToken = '';
@@ -238,7 +239,9 @@ function renderProject(proj) {
   $('emptyState').classList.add('hidden');
   $('projectView').classList.remove('hidden');
 
-  $('projAspect').textContent = `${proj.aspectRatio} · ${proj.talkingHeadEngine.toUpperCase()}`;
+  const modeLabel = (proj.executionMode || 'offline').toUpperCase();
+  const variantLabel = proj.talkingHeadEngine === 'flashhead' ? `:${(proj.flashheadVariant || 'pro').toUpperCase()}` : '';
+  $('projAspect').textContent = `${proj.aspectRatio} · ${proj.talkingHeadEngine.toUpperCase()}${variantLabel} · ${modeLabel}`;
   $('projTitle').textContent = proj.title || proj.projectId;
   $('projSubtitle').textContent = proj.sourceUrl || proj.subtitle || 'Offline Local GPU Project';
 
@@ -325,11 +328,13 @@ async function runStage(stage) {
   showNotice('');
   $('consoleLog').textContent = `Starting stage: ${stage}...\n`;
   try {
-    const blockSleepMs = Number($('blockSleepMs').value) || 25;
+    const gpuProfile = $('gpuProfile').value;
+    const executionMode = currentProject?.executionMode || $('executionMode').value;
     const data = await apiPost(`/api/projects/${encodeURIComponent(currentProjectId)}/run`, {
       stage,
-      blockSleepMs,
-      ltxBlockSleepMs: Math.max(20, blockSleepMs),
+      gpuProfile,
+      executionMode,
+      flashheadVariant: currentProject?.flashheadVariant || 'pro',
     });
     renderProject(data.project);
     connectEvents(currentProjectId);
@@ -383,11 +388,17 @@ async function handleCreateSubmit(e) {
   btn.textContent = 'Building Storyboard…';
 
   try {
+    const thSpec = $('talkingHeadEngine').value;
+    const [talkingHeadEngine, flashheadVariant] = thSpec.includes(':') ? thSpec.split(':') : [thSpec, 'pro'];
+    const executionMode = talkingHeadEngine === 'omni' ? 'online' : $('executionMode').value;
     const payload = {
       mode: currentMode,
       aspectRatio: $('aspectRatio').value,
       maxBeats: Number($('maxBeats').value) || 10,
-      talkingHeadEngine: $('talkingHeadEngine').value,
+      talkingHeadEngine,
+      flashheadVariant,
+      gpuProfile: $('gpuProfile').value,
+      executionMode,
     };
 
     if (currentMode === 'url') {

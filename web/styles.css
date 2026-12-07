@@ -414,3 +414,34 @@ textarea { resize: vertical; font-family: inherit; }
   padding: 64px 24px;
   color: var(--muted);
 }
+
+.agent-callout {
+  margin: 22px auto 0;
+  max-width: 660px;
+  text-align: left;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.agent-callout strong {
+  color: var(--accent);
+  font-size: 0.88rem;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.agent-callout p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.agent-callout code {
+  background: var(--bg);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+}

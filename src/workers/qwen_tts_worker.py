@@ -13,6 +13,11 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
+os.environ.setdefault("CUDA_MODULE_LOADING", "LAZY")
+try:
+    os.nice(10)
+except OSError:
+    pass
 
 import soundfile as sf
 import torch
@@ -36,7 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description="Qwen3-TTS batch voice-cloning worker")
     parser.add_argument("--jobs", required=True, help="Path to JSON file containing TTS jobs")
     parser.add_argument("--model", default="Qwen/Qwen3-TTS-12Hz-1.7B-Base")
-    parser.add_argument("--models-dir", default="/home/kenneth/models/qwen3-tts/checkpoints")
+    parser.add_argument("--models-dir", default=os.path.expanduser("~/models/qwen3-tts/checkpoints"))
     parser.add_argument("--ref-audio", required=True, help="Reference WAV path for zero-shot voice cloning")
     parser.add_argument("--ref-text", required=True, help="Exact transcript of the reference WAV")
     parser.add_argument("--language", default="English")
@@ -52,6 +57,10 @@ def main():
         return
 
     os.makedirs(args.models_dir, exist_ok=True)
+    if torch.cuda.is_available():
+        frac = float(os.environ.get("FEED_VIDEO_VRAM_FRACTION", "0.94"))
+        if 0.4 <= frac < 1.0:
+            torch.cuda.set_per_process_memory_fraction(frac, 0)
     local_model_path = ensure_local_model_dir(args.model, args.models_dir)
 
     print(f"[Qwen3-TTS] Loading {local_model_path} on CUDA (bfloat16)...", flush=True)

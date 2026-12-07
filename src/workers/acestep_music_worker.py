@@ -14,6 +14,11 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
+os.environ.setdefault("CUDA_MODULE_LOADING", "LAZY")
+try:
+    os.nice(10)
+except OSError:
+    pass
 
 import torch
 from acestep.handler import AceStepHandler
@@ -28,7 +33,7 @@ def main():
     parser.add_argument("--duration", type=float, default=180.0, help="Target duration in seconds (10..600)")
     parser.add_argument("--bpm", type=int, default=None, help="Optional BPM")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--project-root", default="/home/kenneth/models/ACE-Step-1.5")
+    parser.add_argument("--project-root", default=os.path.expanduser("~/models/ACE-Step-1.5"))
     parser.add_argument("--dit-config", default="acestep-v15-turbo")
     parser.add_argument("--lm-model", default="acestep-5Hz-lm-0.6B")
     parser.add_argument("--ffmpeg", default="/usr/local/bin/ffmpeg")
@@ -44,6 +49,11 @@ def main():
     project_root = os.path.abspath(args.project_root)
     ckpt_dir = os.path.join(project_root, "checkpoints")
     os.makedirs(ckpt_dir, exist_ok=True)
+
+    if torch.cuda.is_available():
+        frac = float(os.environ.get("FEED_VIDEO_VRAM_FRACTION", "0.94"))
+        if 0.4 <= frac < 1.0:
+            torch.cuda.set_per_process_memory_fraction(frac, 0)
 
     print(f"[ACE-Step 1.5] Initializing DiT ({args.dit_config}) & LM ({args.lm_model}, pt backend)...", flush=True)
     t0 = time.time()
