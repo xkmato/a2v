@@ -46,7 +46,9 @@ Turns any article URL, `.md` file, or plain text into a mastered video (`output/
 
 3. **Do targeted web research:**
    - Verify factual claims, dates, names, locations, technical terms, and cultural context.
-   - Identify **3–6 concepts that shine as crisp single-idea editorial infographics** (readable in 3–5 seconds each, framed strictly in the upper 14%–68% of the frame).
+   - Identify **2–5 concepts that shine as deterministic `editorialGraphic` SVG cards** (rendered via [src/editorial-graphics.mjs](../../../src/editorial-graphics.mjs) with zero typos and strict upper safe-zone clearance) and **1–2 photographic scenes where diegetic in-world text** (`allowSceneText: true` + `diegeticText`, rendered via `Z-Image-Turbo` offline or `Nano Banana 2.1` online) adds impact.
+   - Avoid mixing distinct cultural examples into a single cluttered frame (give each example its own dedicated beat), and shift lighting/color warmth across the article's emotional arc.
+   - Keep `section` labels short and viewer-facing (set `null` on Beat `01` — never expose internal labels like `"THE HOOK"` or `"COLD OPEN"`).
 
 4. **Present the plan and STOP for approval:**
    - Summarize: execution mode (`offline` / `online` / hybrid), aspect ratio (`9:16` / `16:9`), talking-head engine (`flashhead:pro` / `ditto` / `omni` / `none`), audio source (`reused --audio` / `Qwen3-TTS` / `Gemini 3.8 Flash TTS`), visual/music direction, and key research findings.
@@ -61,17 +63,18 @@ Turns any article URL, `.md` file, or plain text into a mastered video (`output/
 Read [references/storyboard-guide.md](./references/storyboard-guide.md) for the exact `storyboard.json` schema, prompting rules, and mode commands.
 
 1. **Write the researched `storyboard.json`** inside `output/<project-id>/`:
-   - Set `titleDurSec: 0`, `xfadeSec: 0.25`, `endDurSec: 3.6`, `offline` (`true`/`false`), `talkingHeadEngine` (`"flashhead"` / `"omni"` / `"ditto"` / `"none"`), and `flashheadVariant: "pro"`.
-   - Keep `"Strictly NO text, NO letters, NO logos, NO watermarks."` on photographic/cinematic beats, and never put `"strictly NO text"` in `styleBible` when infographics are present.
+   - Set `titleDurSec: 0`, `xfadeSec: 0.25`, `endDurSec: 3.6`, `offline` (`true`/`false`), `localImageModel` (`"z-image"` default, or `"flux"`), `talkingHeadEngine` (`"flashhead"` / `"omni"` / `"ditto"` / `"none"`), and `flashheadVariant: "pro"`.
+   - Keep `styleBible` clean (no percentage numbers, no `"diagrams"` keyword, and no blanket `"strictly NO text"`); `src/editorial-graphics.mjs` automatically appends anti-text phrasing to pure photo beats and diegetic-text phrasing when `allowSceneText: true` / `diegeticText` is set.
 
 2. **Execute generation stages:**
    - **Offline Local GPU Path** (RTX 4080 / 12 GB VRAM — **NEVER run two local GPU models concurrently**):
-     1. Run `--stage audio` first and verify `audio/durations.json` (positive durations, clean splits).
-     2. Run `--stage images` and visually inspect all infographics and hero starting frames (`read_file`); fix any typos or cramped layouts with `--stage images --only <id> --force`.
-     3. Run the remaining stages sequentially in one command:
-        ```bash
-        node src/pipeline.mjs --dir output/<project-id> --offline --stage all
-        ```
+     - `Z-Image-Turbo` (FP8 layerwise + CPU offload) is the default offline slide & diegetic-text engine (`--local-image-model flux` selects `FLUX.2-klein-4B` if needed), while `editorialGraphic` beats render deterministically via SVG/Sharp (`0W` GPU).
+     - Run `--stage audio` first and verify `audio/durations.json` (positive durations, clean splits).
+     - Run `--stage images` and inspect generated slides (`read_file`); fix any scene issues with `--stage images --only <id> --force`.
+     - Run the remaining stages sequentially in one command (check `ACE-Step` logs for any LM fallback warning):
+       ```bash
+       node src/pipeline.mjs --dir output/<project-id> --offline --stage all
+       ```
    - **Online Gemini Cloud Path** (fast parallel execution):
      1. Run `--stage voice --online` to create/cache `voice/voice.json`.
      2. Run in parallel:

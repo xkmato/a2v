@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { GoogleGenAI } from '@google/genai';
+import { buildBeatDiffusionPrompt } from './editorial-graphics.mjs';
 
 let cachedKey = null;
 let ai = null;
@@ -313,7 +314,7 @@ export async function generateBeatImageGemini(projectDir, storyboard, beat, imag
   const { ai: client, aiBeta: beta } = requireGeminiClient();
   const imageModel = storyboard.imageModel || 'gemini-nano-banana-2.1';
   const aspectRatio = storyboard.aspectRatio || '9:16';
-  const fullPrompt = `${storyboard.styleBible}\n\nScene: ${beat.visualPrompt}`;
+  const fullPrompt = buildBeatDiffusionPrompt(storyboard, beat);
 
   const refParts = [];
   if (Array.isArray(beat.referenceImages) && beat.referenceImages.length > 0) {

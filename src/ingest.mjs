@@ -347,12 +347,12 @@ export function buildOfflineStoryboard(article, options = {}) {
     const heroVideo = !isHeroHost && (isOpeningHook || (idx > 2 && idx % heroInterval === 0));
 
     const visualScene = isHeroHost
-      ? 'Minimalist deep charcoal and warm amber studio backdrop plate with subtle architectural bokeh light rays, clean uncluttered upper-frame depth for centered host card overlay, strictly NO text, NO letters, NO logos, NO watermarks.'
-      : `Cinematic 35mm documentary editorial scene illustrating: ${spokenText.slice(0, 220)}. Rich natural lighting, primary subject framed inside the upper 14% to 68% of the frame leaving the bottom 28% dark and uncluttered for captions and lower-left PiP host framing, Kodak Vision3 film grain, strictly NO text, NO letters, NO logos, NO watermarks.`;
+      ? 'Minimalist deep charcoal and warm amber studio backdrop plate with subtle architectural bokeh light rays, clean uncluttered upper-frame depth for centered host card overlay.'
+      : `Cinematic 35mm documentary editorial scene illustrating: ${spokenText.slice(0, 220)}. Rich natural lighting, primary subject framed inside the upper two-thirds leaving the bottom quarter dark and uncluttered for captions and lower-left PiP host framing, Kodak Vision3 film grain.`;
 
     return {
       id,
-      section: isFirst ? 'THE HOOK' : isLast ? 'CONCLUSION' : `PART ${id}`,
+      section: isFirst ? null : isLast ? 'CONCLUSION' : `PART ${id}`,
       layout,
       useAttachedImage: false,
       heroVideo,
@@ -361,6 +361,9 @@ export function buildOfflineStoryboard(article, options = {}) {
       cameraMotion: CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length],
       stampColor: STAMP_PALETTE[idx % STAMP_PALETTE.length],
       graphicOverlay: null,
+      allowSceneText: false,
+      diegeticText: null,
+      editorialGraphic: null,
       ttsStyle: 'Clear, sharp, articulate cultural documentary essayist cadence',
       spokenText,
       referenceImages: [],
@@ -389,6 +392,7 @@ export function buildOfflineStoryboard(article, options = {}) {
     endDurSec: 3.6,
     xfadeSec: 0.25,
     offline: options.offline !== false,
+    localImageModel: options.localImageModel || 'z-image',
     talkingHeadEngine: options.talkingHeadEngine || 'flashhead',
     flashheadVariant: options.flashheadVariant || 'pro',
     ttsModel: 'gemini-3.8-flash-tts',
@@ -406,7 +410,7 @@ export function buildOfflineStoryboard(article, options = {}) {
     portraitPrompt:
       'Photorealistic medium close-up studio portrait of an articulate documentary essayist in their early 30s, warm intelligent eyes looking directly into the camera lens, dark textured overshirt over matte black tee, softly blurred warm mahogany study with bookshelves, warm tungsten key light, poised neutral closed-mouth expression, generous headroom above head, 85mm cinema lens, Kodak Vision3 grain, strictly no text, no logos.',
     styleBible:
-      'Prestige editorial documentary visual essay art direction: moody 35mm Kodak Vision3 film texture, rich natural light, deliberate upper-frame focal composition inside the upper 14% to 68% of the canvas so the bottom 28% stays dark, uncluttered, and safe for subtitles.',
+      'Prestige editorial documentary visual essay art direction: moody 35mm Kodak Vision3 film texture, rich natural light, deliberate focal composition in the upper two-thirds of the canvas so the bottom quarter stays dark, uncluttered, and safe for subtitles.',
     musicPrompt:
       'Minimalist documentary film-essay instrumental score, strictly no vocals, no lyrics, 88 BPM. Warm felt piano, subtle bowed cello, muted acoustic pulse, and gentle atmospheric resolution.',
     sourceUrl: article.sourceUrl || null,

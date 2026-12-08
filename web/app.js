@@ -17,7 +17,9 @@ const STAGES = [
 const ENGINE_LABELS = [
   ['flashhead', 'SoulX-FlashHead'],
   ['ditto', 'Ditto TalkingHead'],
+  ['zImage', 'Z-Image-Turbo (FP8)'],
   ['fluxKlein', 'FLUX.2-klein-4B'],
+  ['editorialGraphics', 'Editorial SVG (0W GPU)'],
   ['ltxVideo', 'LTX-Video 2B'],
   ['qwenTts', 'Qwen3-TTS 1.7B'],
   ['aceStep', 'ACE-Step 1.5'],
@@ -334,6 +336,7 @@ async function runStage(stage) {
       stage,
       gpuProfile,
       executionMode,
+      localImageModel: currentProject?.localImageModel || $('localImageModel').value,
       flashheadVariant: currentProject?.flashheadVariant || 'pro',
     });
     renderProject(data.project);
@@ -399,6 +402,7 @@ async function handleCreateSubmit(e) {
       flashheadVariant,
       gpuProfile: $('gpuProfile').value,
       executionMode,
+      localImageModel: $('localImageModel').value,
     };
 
     if (currentMode === 'url') {

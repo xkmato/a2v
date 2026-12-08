@@ -48,6 +48,7 @@ const ALLOWED_TALKING_HEAD = new Set(['flashhead', 'ditto', 'omni', 'none']);
 const ALLOWED_VARIANTS = new Set(['pro', 'lite']);
 const ALLOWED_GPU_PROFILES = new Set(['auto', 'max', 'background', 'quiet']);
 const ALLOWED_EXEC_MODES = new Set(['offline', 'online']);
+const ALLOWED_LOCAL_IMAGE_MODELS = new Set(['z-image', 'flux']);
 const MAX_JSON_BYTES = 18 * 1024 * 1024; // Allows optional base64 audio/portrait up to ~12 MB
 
 // Active single-GPU job state (enforces strictly 1 GPU pipeline at a time)
@@ -170,7 +171,9 @@ function detectLocalEngines() {
   return {
     flashhead: fs.existsSync(path.join(fhDir, 'models', 'SoulX-FlashHead-1_3B')),
     ditto: fs.existsSync(path.join(dittoDir, 'checkpoints', 'ditto_pytorch')),
+    zImage: fs.existsSync(path.join(diffDir, '.venv', 'bin', 'python')),
     fluxKlein: fs.existsSync(path.join(diffDir, '.venv', 'bin', 'python')),
+    editorialGraphics: true,
     ltxVideo: fs.existsSync(path.join(diffDir, '.venv', 'bin', 'python')),
     qwenTts: fs.existsSync(path.join(ttsDir, '.venv', 'bin', 'python')),
     aceStep: fs.existsSync(path.join(aceDir, '.venv', 'bin', 'python')),
@@ -288,6 +291,7 @@ function inspectProject(projectId) {
     aspectRatio: storyboard.aspectRatio || '9:16',
     talkingHeadEngine: storyboard.talkingHeadEngine || 'flashhead',
     flashheadVariant: storyboard.flashheadVariant || 'pro',
+    localImageModel: storyboard.localImageModel || 'z-image',
     executionMode: storyboard.offline === false ? 'online' : 'offline',
     gpuProfile: storyboard.gpuProfile || 'auto',
     sourceUrl: storyboard.sourceUrl || null,
@@ -334,6 +338,9 @@ function startPipelineJob(projectId, stage, opts = {}) {
   const variant = ALLOWED_VARIANTS.has(opts.flashheadVariant)
     ? opts.flashheadVariant
     : (ALLOWED_VARIANTS.has(sb.flashheadVariant) ? sb.flashheadVariant : 'pro');
+  const localImageModel = ALLOWED_LOCAL_IMAGE_MODELS.has(opts.localImageModel)
+    ? opts.localImageModel
+    : (ALLOWED_LOCAL_IMAGE_MODELS.has(sb.localImageModel) ? sb.localImageModel : 'z-image');
 
   const cliArgs = [
     PIPELINE_SCRIPT,
@@ -341,6 +348,7 @@ function startPipelineJob(projectId, stage, opts = {}) {
     execMode === 'online' ? '--online' : '--offline',
     '--gpu-profile', gpuProfile,
     '--flashhead-variant', variant,
+    ...(execMode !== 'online' ? ['--local-image-model', localImageModel] : []),
     '--stage', stage,
   ];
   if (opts.noClips) cliArgs.push('--no-clips');
@@ -552,6 +560,7 @@ const server = http.createServer(async (req, res) => {
       fs.mkdirSync(projectDir, { recursive: true });
 
       const executionMode = ALLOWED_EXEC_MODES.has(body.executionMode) ? body.executionMode : 'offline';
+      const localImageModel = ALLOWED_LOCAL_IMAGE_MODELS.has(body.localImageModel) ? body.localImageModel : 'z-image';
       const talkingHeadEngine = ALLOWED_TALKING_HEAD.has(body.talkingHeadEngine) ? body.talkingHeadEngine : (executionMode === 'online' ? 'omni' : 'flashhead');
       const flashheadVariant = ALLOWED_VARIANTS.has(body.flashheadVariant) ? body.flashheadVariant : 'pro';
       const gpuProfile = ALLOWED_GPU_PROFILES.has(body.gpuProfile) ? body.gpuProfile : 'auto';
@@ -561,6 +570,7 @@ const server = http.createServer(async (req, res) => {
         aspectRatio: body.aspectRatio === '16:9' ? '16:9' : '9:16',
         maxBeats: Math.min(18, Math.max(3, Number(body.maxBeats) || 10)),
         offline: executionMode !== 'online',
+        localImageModel,
         talkingHeadEngine,
         flashheadVariant,
       });
@@ -616,6 +626,7 @@ const server = http.createServer(async (req, res) => {
         noTalkingHead: Boolean(body.noTalkingHead),
         force: Boolean(body.force),
         executionMode: body.executionMode,
+        localImageModel: body.localImageModel,
         gpuProfile: body.gpuProfile,
         flashheadVariant: body.flashheadVariant,
       });

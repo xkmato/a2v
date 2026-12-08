@@ -18,7 +18,7 @@ Whenever a user asks to turn an article URL, Markdown file, pasted essay, or exi
 
 When running offline (`--offline`, the default) on a single 12 GB NVIDIA GPU (e.g. RTX 4080 Laptop):
 - **NEVER run two local GPU models concurrently.** Always execute `node src/pipeline.mjs --offline --stage ...` sequentially so GPU clock locks, VRAM caps (`FEED_VIDEO_VRAM_FRACTION=0.94`), and thermal gates protect the system.
-- **LTX-Video 2B OOM Guard:** `src/workers/ltx_video_worker.py` re-attaches `attach_te_offload_guard(pipe)` before every clip because `pipe.maybe_free_model_hooks()` resets component hooks after each call. Never remove this per-clip guard.
+- **Per-Job `text_encoder` OOM Guard:** `src/workers/ltx_video_worker.py`, `src/workers/z_image_worker.py`, and `src/workers/flux_klein_worker.py` re-attach `attach_te_offload_guard(pipe)` before every job because `pipe.maybe_free_model_hooks()` resets component hooks after each call. Never remove this per-job guard. `z_image_worker.py` also applies `enable_layerwise_casting(torch.float8_e4m3fn, torch.bfloat16)` before `enable_model_cpu_offload()` to stay cleanly under 12 GB VRAM.
 - **3-Tier Hardware GPU Clock Governor (WSL2 / Windows):** Install once with `src/workers/setup-windows-gpu-cap.ps1` (`MediaGpuMax` <= 1980 MHz, `MediaGpuBackground` <= 1680 MHz, `MediaGpuQuiet` <= 1380 MHz, `MediaGpuUncap`). When active (`--gpu-profile auto`), software block/step PWM sleeps are disabled automatically for steady 4–8× faster execution without power-transient shutdowns.
 - **Desktop & Browser Headroom:** On 24+ thread Linux CPUs, heavy `ffmpeg` and `python` workers default to `FEED_VIDEO_CPU_AFFINITY=16-31` (`taskset` + `nice -n 10`), and FFmpeg output encoding is capped (`-filter_threads 4 -filter_complex_threads 4 -threads 8`). Set `FEED_VIDEO_CPU_AFFINITY=all` to use all threads.
 
@@ -29,9 +29,9 @@ When running offline (`--offline`, the default) on a single 12 GB NVIDIA GPU (e.
 | Stage | Offline Local GPU (`--offline`, default) | Online Cloud Gemini (`--online`) |
 | :--- | :--- | :--- |
 | **Audio / Voice** | Existing `--audio` WAV via CPU `Wav2Vec2ForCTC` alignment (`0W GPU`) OR `Qwen3-TTS 1.7B` zero-shot clone | Existing `--audio` OR `gemini-3.8-flash-tts` + `voices.create` (`--regenerate-audio`) |
-| **Portrait** | Custom `--portrait` / `DEFAULT_HOST_PORTRAIT` OR `FLUX.2-klein-4B` | Custom `--portrait` / `DEFAULT_HOST_PORTRAIT` OR `gemini-3-pro-image` |
+| **Portrait** | Custom `--portrait` / `DEFAULT_HOST_PORTRAIT` OR `Z-Image-Turbo` (`--local-image-model flux` for `FLUX.2-klein-4B`) | Custom `--portrait` / `DEFAULT_HOST_PORTRAIT` OR `gemini-3-pro-image` |
 | **Talking Head** | `SoulX-FlashHead` (`pro` default, or `--flashhead-variant lite`) or `Ditto-TalkingHead` | `gemini-omni-1.2-flash` (`--talking-head-engine omni`, FFmpeg speech-bound time-sync) |
-| **Slides & Infographics** | `FLUX.2-klein-4B` (4-step distilled; keep text labels ultra-short & bold, inspect closely) | `gemini-nano-banana-2.1` (2K, supports `referenceImages`, crisp typography) |
+| **Slides & Infographics** | **`Z-Image-Turbo`** (`--local-image-model z-image`, default, FP8 layerwise + CPU offload, crisp scenes & `allowSceneText`/`diegeticText`) or `FLUX.2-klein-4B` (`--local-image-model flux`) + deterministic 2K `editorialGraphic` SVG cards (`src/editorial-graphics.mjs`, `0W` GPU) | `gemini-nano-banana-2.1` (2K, supports `referenceImages`) + deterministic 2K `editorialGraphic` SVG cards (`0W` GPU) |
 | **Hero Video Clips** | `LTX-Video 2B Distilled` (512×896 / 896×512 @ 24 fps) | `gemini-omni-1.2-flash` (1080p starting-frame I2V) |
 | **Instrumental Score** | `ACE-Step 1.5` (`acestep-v15-turbo` + `0.6B` LM) | `lyria-3.5` |
 

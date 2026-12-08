@@ -88,12 +88,21 @@
             </div>
           </div>
 
-          <div class="field">
-            <label for="executionMode">Execution Backend</label>
-            <select id="executionMode">
-              <option value="offline" selected>Offline Local GPU (Free, Zero API Keys)</option>
-              <option value="online">Online Gemini Cloud (Requires GEMINI_API_KEY)</option>
-            </select>
+          <div class="field-row">
+            <div class="field">
+              <label for="executionMode">Execution Backend</label>
+              <select id="executionMode">
+                <option value="offline" selected>Offline Local GPU (Free, Zero API Keys)</option>
+                <option value="online">Online Gemini Cloud (Requires GEMINI_API_KEY)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="localImageModel">Local Slide Model</label>
+              <select id="localImageModel">
+                <option value="z-image" selected>Z-Image-Turbo FP8 (Default, Local)</option>
+                <option value="flux">FLUX.2-klein-4B (Multi-Ref, Local)</option>
+              </select>
+            </div>
           </div>
 
           <div class="field">

@@ -43,6 +43,11 @@ import {
   workerThrottleArgs,
 } from './gpu-governor.mjs';
 import {
+  buildBeatDiffusionPrompt,
+  isEditorialGraphicBeat,
+  renderEditorialGraphicPng,
+} from './editorial-graphics.mjs';
+import {
   ensureGeminiVoice,
   generateBeatImageGemini,
   generateHeroClipGemini,
@@ -116,6 +121,23 @@ function beatSeed(beat, idx, offset) {
   return Number.isFinite(num) ? offset + num : offset + idx;
 }
 
+function normalizeLocalImageModel(value) {
+  if (!value) return null;
+  const v = String(value).trim().toLowerCase();
+  if (v === 'z-image' || v === 'zimage' || v === 'z-image-turbo' || v === 'z_image') return 'z-image';
+  if (v === 'flux' || v === 'flux2' || v === 'flux-klein' || v === 'flux.2-klein') return 'flux';
+  throw new Error(`Unknown local image model "${value}". Expected "z-image" or "flux".`);
+}
+
+function resolveLocalImageModel(beat, storyboard, opts) {
+  const explicit =
+    beat?.localImageModel ||
+    opts?.localImageModel ||
+    storyboard?.localImageModel ||
+    process.env.LOCAL_IMAGE_MODEL;
+  return explicit ? normalizeLocalImageModel(explicit) : 'z-image';
+}
+
 function parseArgs(argv) {
   const args = {
     dir: null,
@@ -137,6 +159,7 @@ function parseArgs(argv) {
     portraitBackend: null,
     ttsBackend: null,
     imageBackend: null,
+    localImageModel: normalizeLocalImageModel(process.env.LOCAL_IMAGE_MODEL),
     videoBackend: null,
     musicBackend: null,
     aspect: '9:16',
@@ -174,6 +197,7 @@ function parseArgs(argv) {
     else if (a === '--portrait-backend' && argv[i + 1]) args.portraitBackend = argv[++i].toLowerCase();
     else if (a === '--tts-backend' && argv[i + 1]) args.ttsBackend = argv[++i].toLowerCase();
     else if (a === '--image-backend' && argv[i + 1]) args.imageBackend = argv[++i].toLowerCase();
+    else if (a === '--local-image-model' && argv[i + 1]) args.localImageModel = normalizeLocalImageModel(argv[++i]);
     else if (a === '--video-backend' && argv[i + 1]) args.videoBackend = argv[++i].toLowerCase();
     else if (a === '--music-backend' && argv[i + 1]) args.musicBackend = argv[++i].toLowerCase();
     else if (a === '--aspect' && argv[i + 1]) args.aspect = argv[++i];
@@ -416,15 +440,16 @@ async function runStagePortrait(projectDir, storyboard, opts) {
 
   if (backend === 'local') {
     const pyBin = path.join(opts.localDiffusionDir, '.venv', 'bin', 'python');
-    const workerScript = path.join(WORKERS_DIR, 'flux_klein_worker.py');
+    const isZImage = resolveLocalImageModel(null, storyboard, opts) === 'z-image';
+    const workerScript = path.join(WORKERS_DIR, isZImage ? 'z_image_worker.py' : 'flux_klein_worker.py');
     const jobsPath = path.join(portraitDir, '_portrait_job.json');
     fs.writeFileSync(jobsPath, JSON.stringify([{
       id: 'portrait',
       prompt: storyboard.portraitPrompt,
       width: 896,
       height: 1152,
-      steps: 4,
-      guidanceScale: 1.0,
+      steps: isZImage ? 8 : 4,
+      guidanceScale: isZImage ? 0.0 : 1.0,
       seed: 777,
       outPath: outPng,
       force: true,
@@ -738,8 +763,11 @@ async function runStageImages(projectDir, storyboard, opts) {
   emitEvent('stage', { stage: 'images', status: 'running', total: storyboard.beats.length, backend });
   const imagesDir = path.join(projectDir, 'images');
   fs.mkdirSync(imagesDir, { recursive: true });
-  const width = storyboard.aspectRatio === '16:9' ? 1344 : 768;
-  const height = storyboard.aspectRatio === '16:9' ? 768 : 1344;
+  const isLandscape = storyboard.aspectRatio === '16:9';
+  const width = isLandscape ? 1344 : 768;
+  const height = isLandscape ? 768 : 1344;
+  const egW = isLandscape ? 2752 : 1536;
+  const egH = isLandscape ? 1536 : 2752;
 
   const targets = storyboard.beats.filter((b) => !opts.only || opts.only.has(b.id));
   const uncached = targets.filter((b) =>
@@ -747,51 +775,93 @@ async function runStageImages(projectDir, storyboard, opts) {
   );
 
   if (uncached.length > 0) {
-    if (backend === 'local') {
-      const pyBin = path.join(opts.localDiffusionDir, '.venv', 'bin', 'python');
-      const workerScript = path.join(WORKERS_DIR, 'flux_klein_worker.py');
-      const jobsPath = path.join(imagesDir, '_flux_jobs.json');
-      const jobs = uncached.map((beat, idx) => ({
-        id: beat.id,
-        prompt: `${storyboard.styleBible}\n\nScene: ${beat.visualPrompt}`,
-        referenceImages: (beat.referenceImages || [])
-          .map((r) => (path.isAbsolute(r) ? r : path.join(projectDir, r)))
-          .filter((p) => fs.existsSync(p)),
-        width,
-        height,
-        steps: 4,
-        guidanceScale: 1.0,
-        seed: beatSeed(beat, idx, 1000),
-        outPath: path.join(imagesDir, `beat-${beat.id}.png`),
-        force: true,
-      }));
-      const batchSize = Math.max(1, Number(process.env.FEED_VIDEO_FLUX_BATCH_SIZE || 12));
-      for (let bStart = 0; bStart < jobs.length; bStart += batchSize) {
-        const chunk = jobs.slice(bStart, bStart + batchSize);
-        await waitForGpuCooldown(`flux batch ${Math.floor(bStart / batchSize) + 1}`, {
-          minPauseSec: bStart === 0 ? 0 : 20,
-          targetTempC: 56,
-          maxWaitSec: 120,
-          onEvent: emitEvent,
-        });
-        fs.writeFileSync(jobsPath, JSON.stringify(chunk, null, 2));
-        await runBin(pyBin, [
-          workerScript, '--jobs', jobsPath,
-          '--cooldown-sec', process.env.FLUX_COOLDOWN_SEC || '6.0',
-          ...workerThrottleArgs(),
-        ], { streamLogs: true });
-        if (fs.existsSync(jobsPath)) fs.unlinkSync(jobsPath);
-      }
-    } else {
-      await mapPool(uncached, 3, (beat) => generateBeatImageGemini(projectDir, storyboard, beat, imagesDir, opts));
-    }
-
+    const diffusionBeats = [];
     for (const beat of uncached) {
       const outPng = path.join(imagesDir, `beat-${beat.id}.png`);
-      if (beat.graphicOverlay && !beat.heroVideo && beat.layout !== 'hero_host') {
-        await applyEditorialStamp(outPng, beat.graphicOverlay, beat.stampColor || storyboard.accentColor || '#D4A657');
+      if (isEditorialGraphicBeat(beat)) {
+        await renderEditorialGraphicPng(beat.editorialGraphic, storyboard, {
+          width: egW,
+          height: egH,
+          outPath: outPng,
+        });
+        console.log(`  ✓ [Image ${beat.id}] Rendered deterministic 2K editorial graphic (${beat.editorialGraphic.type || 'thesis'}) -> beat-${beat.id}.png`);
+        emitEvent('beat', { stage: 'images', beatId: beat.id, status: 'done' });
+        continue;
       }
-      emitEvent('beat', { stage: 'images', beatId: beat.id, status: 'done' });
+      diffusionBeats.push(beat);
+    }
+
+    if (diffusionBeats.length > 0) {
+      if (backend === 'local') {
+        const pyBin = path.join(opts.localDiffusionDir, '.venv', 'bin', 'python');
+        const grouped = { 'z-image': [], flux: [] };
+        for (const beat of diffusionBeats) {
+          grouped[resolveLocalImageModel(beat, storyboard, opts)].push(beat);
+        }
+
+        for (const modelKey of ['z-image', 'flux']) {
+          const modelBeats = grouped[modelKey];
+          if (!modelBeats || modelBeats.length === 0) continue;
+
+          const isZImage = modelKey === 'z-image';
+          const workerScript = path.join(WORKERS_DIR, isZImage ? 'z_image_worker.py' : 'flux_klein_worker.py');
+          const jobsPath = path.join(imagesDir, `_${modelKey}_jobs.json`);
+          const jobs = modelBeats.map((beat, idx) => ({
+            id: beat.id,
+            prompt: buildBeatDiffusionPrompt(storyboard, beat),
+            negativePrompt: beat.negativePrompt || null,
+            referenceImages: (beat.referenceImages || [])
+              .map((r) => (path.isAbsolute(r) ? r : path.join(projectDir, r)))
+              .filter((p) => fs.existsSync(p)),
+            width,
+            height,
+            steps: beat.steps || (isZImage ? 8 : 4),
+            guidanceScale: beat.guidanceScale !== undefined ? beat.guidanceScale : (isZImage ? 0.0 : 1.0),
+            strength: beat.strength !== undefined ? beat.strength : 0.68,
+            seed: beatSeed(beat, idx, 1000),
+            outPath: path.join(imagesDir, `beat-${beat.id}.png`),
+            force: true,
+          }));
+          const batchSize = Math.max(
+            1,
+            Number(
+              isZImage
+                ? (process.env.FEED_VIDEO_ZIMAGE_BATCH_SIZE || 12)
+                : (process.env.FEED_VIDEO_FLUX_BATCH_SIZE || 12)
+            )
+          );
+          const cooldownArg = isZImage
+            ? (process.env.ZIMAGE_COOLDOWN_SEC || '6.0')
+            : (process.env.FLUX_COOLDOWN_SEC || '6.0');
+
+          for (let bStart = 0; bStart < jobs.length; bStart += batchSize) {
+            const chunk = jobs.slice(bStart, bStart + batchSize);
+            await waitForGpuCooldown(`${modelKey} batch ${Math.floor(bStart / batchSize) + 1}`, {
+              minPauseSec: bStart === 0 ? 0 : 20,
+              targetTempC: 56,
+              maxWaitSec: 120,
+              onEvent: emitEvent,
+            });
+            fs.writeFileSync(jobsPath, JSON.stringify(chunk, null, 2));
+            await runBin(pyBin, [
+              workerScript, '--jobs', jobsPath,
+              '--cooldown-sec', cooldownArg,
+              ...workerThrottleArgs(),
+            ], { streamLogs: true });
+            if (fs.existsSync(jobsPath)) fs.unlinkSync(jobsPath);
+          }
+        }
+      } else {
+        await mapPool(diffusionBeats, 3, (beat) => generateBeatImageGemini(projectDir, storyboard, beat, imagesDir, opts));
+      }
+
+      for (const beat of diffusionBeats) {
+        const outPng = path.join(imagesDir, `beat-${beat.id}.png`);
+        if (beat.graphicOverlay && !beat.heroVideo && beat.layout !== 'hero_host') {
+          await applyEditorialStamp(outPng, beat.graphicOverlay, beat.stampColor || storyboard.accentColor || '#D4A657');
+        }
+        emitEvent('beat', { stage: 'images', beatId: beat.id, status: 'done' });
+      }
     }
   }
   emitEvent('stage', { stage: 'images', status: 'done' });
@@ -1014,6 +1084,15 @@ async function createCardAssets(renderDir, prefix, width, height, cardW, cardH, 
 
 async function renderStillSegment(imagePath, outPath, durationSec, motion, width, height, fps) {
   const frames = Math.max(1, Math.round(durationSec * fps));
+  if (motion === 'static' || motion === 'none') {
+    const extraLoops = Math.max(0, frames - 1);
+    const vf = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,loop=loop=${extraLoops}:size=1:start=0,setpts=N/(${fps}*TB),format=yuv420p`;
+    await runBin(FFMPEG_BIN, [
+      '-y', '-i', imagePath, '-vf', vf, '-t', durationSec.toFixed(3), '-r', String(fps),
+      '-video_track_timescale', '30000', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-an', outPath,
+    ]);
+    return;
+  }
   const upW = width * 2;
   const upH = height * 2;
   const step = (0.10 / frames).toFixed(7);
@@ -1160,8 +1239,9 @@ async function runStageRender(projectDir, storyboard, opts) {
     const bgTmp = path.join(segDir, `_bg-${item.beat.id}.mp4`);
 
     if (layout === 'visual_only') {
+      const motion = item.beat.cameraMotion || (isEditorialGraphicBeat(item.beat) ? 'static' : 'push_in');
       if (item.clipPath) await renderHeroBgSegment(item.clipPath, segPath, segDur, width, height, fps);
-      else await renderStillSegment(item.imgPath, segPath, segDur, item.beat.cameraMotion || 'push_in', width, height, fps);
+      else await renderStillSegment(item.imgPath, segPath, segDur, motion, width, height, fps);
     } else if (layout === 'hero_host') {
       await renderStillSegment(item.imgPath, bgTmp, segDur, 'push_in', width, height, fps);
       await overlayCard(bgTmp, item.hostMp4, heroCard, segPath, item.hostStartSec, segDur, fps);

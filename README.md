@@ -9,7 +9,7 @@ Turn any **article URL**, **Markdown (`.md`) file**, or **plain text** into a ma
 - **Hybrid Local Offline + Online Cloud Engines**:
   - **Talking Head:** `SoulX-FlashHead` (**`pro` default** or `--flashhead-variant lite`), `Ditto-TalkingHead`, or online `Gemini Omni 1.2 Flash` (`--talking-head-engine omni`)
   - **Voice / TTS:** Local `Qwen3-TTS 1.7B` zero-shot cloning OR online `Gemini 3.8 Flash TTS` + `Voices API`
-  - **Slides & Infographics:** Local `FLUX.2-klein-4B` OR online `Gemini Nano Banana 2.1` (2K)
+  - **Slides & Infographics:** Local **`Z-Image-Turbo`** (FP8 default, strong diegetic text) or `FLUX.2-klein-4B` (`--local-image-model flux`) OR online `Gemini Nano Banana 2.1` (2K) + deterministic 2K SVG `editorialGraphic` cards (`0W` GPU, zero typos)
   - **Hero Video Clips:** Local `LTX-Video 2B Distilled` (with per-clip `text_encoder` offload guard) OR online `Gemini Omni 1.2 Flash` (1080p)
   - **Underscore:** Local `ACE-Step 1.5` OR online `Lyria 3.5`
 - **3-Tier Hardware GPU Clock Governor & Desktop Headroom**: Automatic `MediaGpuMax` / `MediaGpuBackground` / `MediaGpuQuiet` clock locks via `nvidia-smi -lgc` (WSL2/Windows), 250ms telemetry logging, CPU affinity reservation (`FEED_VIDEO_CPU_AFFINITY`), and VRAM headroom (`FEED_VIDEO_VRAM_FRACTION=0.94`).
@@ -90,8 +90,11 @@ powershell -ExecutionPolicy Bypass -File .\src\workers\setup-windows-gpu-cap.ps1
 # 1) Ingest only (recommended first step when planning with an agent):
 node src/pipeline.mjs --url https://example.com/article --stage ingest
 
-# 2) Run 100% offline local GPU pipeline (FlashHead Pro default + adaptive GPU clock governor):
+# 2) Run 100% offline local GPU pipeline (FlashHead Pro + Z-Image-Turbo FP8 + adaptive GPU clock governor):
 node src/pipeline.mjs --url https://example.com/article --offline --stage all
+
+# Or switch local slide model to FLUX.2-klein-4B:
+node src/pipeline.mjs --url https://example.com/article --offline --local-image-model flux --stage all
 
 # 3) Reuse pre-recorded narration WAV + custom portrait in offline mode:
 node src/pipeline.mjs --file ./essay.md --audio ./narration.wav --portrait ./host.png --offline --stage all
